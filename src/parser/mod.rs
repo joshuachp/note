@@ -1,6 +1,6 @@
 use std::{collections::HashSet, fmt::Write, str::FromStr};
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Tag};
 use winnow::{
     Parser,
@@ -37,7 +37,7 @@ pub enum FrontMatterError {
     Date {
         name: &'static str,
         #[source]
-        backtrace: chrono::ParseError,
+        backtrace: jiff::Error,
     },
 }
 
@@ -56,8 +56,8 @@ pub struct Markdown<'a> {
     pub title: String,
     pub description: String,
     pub tags: HashSet<String>,
-    pub created: NaiveDate,
-    pub updated: Option<NaiveDate>,
+    pub created: Date,
+    pub updated: Option<Date>,
     pub released: bool,
     pub language: Option<Language>,
     pub content: Vec<Event<'a>>,
@@ -164,8 +164,8 @@ pub struct FrontMatter {
     title: String,
     description: String,
     tags: HashSet<String>,
-    created: NaiveDate,
-    updated: Option<NaiveDate>,
+    created: Date,
+    updated: Option<Date>,
     released: bool,
     language: Option<Language>,
 }
@@ -253,7 +253,7 @@ fn parse_front_matter(source: &str) -> Result<FrontMatter, FrontMatterError> {
         .as_str()
         .ok_or(FrontMatterError::field_type("created", "string"))
         .and_then(|date| {
-            NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|err| FrontMatterError::Date {
+            Date::strptime("%Y-%m-%d", date).map_err(|err| FrontMatterError::Date {
                 name: "created",
                 backtrace: err,
             })
@@ -266,11 +266,9 @@ fn parse_front_matter(source: &str) -> Result<FrontMatter, FrontMatterError> {
                 .as_str()
                 .ok_or(FrontMatterError::field_type("created", "string"))
                 .and_then(|date| {
-                    NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|err| {
-                        FrontMatterError::Date {
-                            name: "updated",
-                            backtrace: err,
-                        }
+                    Date::strptime("%Y-%m-%d", date).map_err(|err| FrontMatterError::Date {
+                        name: "updated",
+                        backtrace: err,
                     })
                 })
         })
@@ -364,8 +362,8 @@ language: en
             result.tags,
             HashSet::from_iter(["tag1".to_string(), "tag2".to_string()])
         );
-        assert_eq!(result.created, NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
-        assert_eq!(result.updated, NaiveDate::from_ymd_opt(1970, 1, 1));
+        assert_eq!(result.created, jiff::civil::date(1970, 1, 1));
+        assert_eq!(result.updated, Some(jiff::civil::date(1970, 1, 1)));
         assert!(!result.released);
         assert_eq!(result.language, Some(Language::Eng));
     }
