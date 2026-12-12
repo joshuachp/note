@@ -32,13 +32,13 @@ pub enum Command {
     /// Opens the daily journal
     #[command(visible_alias("j"))]
     Journal {
-        /// Journal entry to edit, in the Y-m-d format
+        /// Journal entry to edit: a Y-m-d date or a relative date like `yesterday` or `2 days ago`
         date: Option<String>,
     },
     /// Opens the work journal
     #[command(visible_alias("w"))]
     Work {
-        /// Work entry to edit, in the Y-m-d format
+        /// Work entry to edit: a Y-m-d date or a relative date like `yesterday` or `2 days ago`
         date: Option<String>,
     },
     /// Opens the todo file

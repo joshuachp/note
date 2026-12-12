@@ -7,7 +7,7 @@ pub enum Error {
     #[error("failed to serialize to json")]
     ToJson(serde_json::Error),
     #[error("invalid date format")]
-    Date(chrono::format::ParseError),
+    Date(jiff::Error),
     #[error("invalid path {0}")]
     InvalidPath(PathBuf),
     #[error("missing or incomplete frontmatter")]

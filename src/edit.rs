@@ -1,12 +1,11 @@
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::str::FromStr;
 use std::{fs, io};
 
 use askama::Template;
-use chrono::{Local, NaiveDate};
 use eyre::{self, Context, ensure};
+use jiff::{ZonedDateTime, civil::Date};
 
 use sha2::Digest;
 use tracing::{debug, error, info, instrument, trace, warn};
@@ -160,7 +159,7 @@ impl Note {
         Self {
             title,
             description: None,
-            created_at: Local::now().format("%Y-%m-%d").to_string(),
+            created_at: ZonedDateTime::now().date().to_string(),
             updated_at: None,
             lang: None,
             tags: Vec::new(),
@@ -328,16 +327,15 @@ impl NoteArgs {
 
 #[derive(Debug)]
 struct JournalArgs {
-    date: NaiveDate,
+    date: Date,
     path: PathBuf,
 }
 
 impl JournalArgs {
     fn entry(base: impl AsRef<Path>, date: Option<&str>) -> eyre::Result<Self> {
         let date = match date {
-            Some(date) => NaiveDate::from_str(date)
-                .wrap_err_with(|| format!("failed to parse date {date}"))?,
-            None => Local::now().date_naive(),
+            Some(date) => parse_date(date)?,
+            None => ZonedDateTime::now().date(),
         };
 
         let mut path = PathBuf::from(base.as_ref());
@@ -345,5 +343,75 @@ impl JournalArgs {
         path.set_extension("md");
 
         Ok(Self { date, path })
+    }
+}
+
+/// Parses a date (e.g. `2024-01-31`) or a relative expression (e.g. `yesterday`, `2 days ago`)
+/// relative to the current local time.
+fn parse_date(input: &str) -> eyre::Result<Date> {
+    let parsed = parse_datetime::parse_datetime(input)
+        .wrap_err_with(|| format!("failed to parse date {input}"))?;
+
+    into_date(parsed, input)
+}
+
+/// Parses a date or relative expression relative to the given date.
+#[cfg(test)]
+fn parse_date_at(now: ZonedDateTime, input: &str) -> eyre::Result<Date> {
+    let parsed = parse_datetime::parse_datetime_at_date(now, input)
+        .wrap_err_with(|| format!("failed to parse date {input}"))?;
+
+    into_date(parsed, input)
+}
+
+fn into_date(parsed: parse_datetime::ParsedDateTime, input: &str) -> eyre::Result<Date> {
+    parsed
+        .into_zoned()
+        .map(|zoned| zoned.date())
+        .ok_or_else(|| eyre::eyre!("date out of range: {input}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+
+    fn base() -> ZonedDateTime {
+        "2024-03-01 12:00:00[UTC]".parse().unwrap()
+    }
+
+    #[test]
+    fn parse_absolute_date() {
+        assert_eq!(
+            parse_date_at(base(), "2024-01-31").unwrap(),
+            date(2024, 1, 31)
+        );
+    }
+
+    #[test]
+    fn parse_relative_dates() {
+        assert_eq!(
+            parse_date_at(base(), "yesterday").unwrap(),
+            date(2024, 2, 29)
+        );
+        assert_eq!(parse_date_at(base(), "tomorrow").unwrap(), date(2024, 3, 2));
+        assert_eq!(
+            parse_date_at(base(), "3 days ago").unwrap(),
+            date(2024, 2, 27)
+        );
+    }
+
+    #[test]
+    fn parse_invalid_date() {
+        assert!(parse_date_at(base(), "not a date").is_err());
+    }
+
+    #[test]
+    fn journal_entry_path() {
+        let entry = JournalArgs::entry("journal", Some("2024-01-31")).unwrap();
+
+        assert_eq!(entry.date, date(2024, 1, 31));
+        assert_eq!(entry.path, PathBuf::from("journal/2024-01-31.md"));
     }
 }
