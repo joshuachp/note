@@ -13,7 +13,7 @@ created: "{{ created_at }}"
 {%- if let Some(updated_at) = updated_at %}
 updated: "{{ updated_at }}"
 {%- endif %}
-language: "{{ lang | assigned_or("eng") }}"
+language: "{{ lang | assigned_or("en") }}"
 ---
 
 # {{ title }}
