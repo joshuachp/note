@@ -48,6 +48,11 @@ pub struct NotePath {
 }
 
 impl NotePath {
+    /// Path relative to the directory of the notes
+    pub fn relative(&self) -> &str {
+        &self.path
+    }
+
     pub fn new(root: &Path, path: &Path) -> Self {
         // JSON cannot have invalid UTF-8, don't fail for a single path
         Self {

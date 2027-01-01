@@ -302,6 +302,13 @@ fn split_front_matter(source: &str) -> Result<(Range<usize>, &str), Error> {
     Ok((open.len()..open.len() + yaml.len(), rest))
 }
 
+/// Checks if there is nothing that looks like a front matter, not even one with an error.
+pub fn is_front_matter_missing(source: &str) -> bool {
+    !source
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .starts_with(DELIMITER)
+}
+
 /// Finds which part of the delimiters is wrong.
 fn missing_front_matter(source: &str) -> Error {
     let first_line = source.lines().next().unwrap_or_default();
@@ -324,6 +331,11 @@ fn missing_front_matter(source: &str) -> Error {
     Error::MissingFrontmatter {
         label,
         span: span.into(),
+        help: if is_front_matter_missing(source) {
+            "use `note review fix` to add the `title`, `description` and `created` fields, between two lines with only `---`"
+        } else {
+            "a note starts with the `title`, `description` and `created` fields, between two lines with only `---`"
+        },
     }
 }
 

@@ -1,5 +1,5 @@
----
-title: "{{ title }}"
+{% block front_matter %}---
+title: "{{ self.yaml_title() }}"
 description: "{{ description | assigned_or("") }}"
 {%- if tags.is_empty() %}
 tags: []
@@ -14,7 +14,7 @@ created: "{{ created_at }}"
 updated: "{{ updated_at }}"
 {%- endif %}
 language: "{{ lang | assigned_or("en") }}"
----
+---{% endblock %}
 
 # {{ title }}
 
