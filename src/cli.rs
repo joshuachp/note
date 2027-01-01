@@ -64,10 +64,14 @@ pub enum Command {
         #[command(flatten)]
         output: OutputArgs,
     },
-    /// Full text search of all the notes.
+    /// Full text search of all the notes
+    ///
+    /// Finds the notes with any of the words, also with typos or only a part of them. Use `title:word`
+    /// or `tags:word` to search in a field, `+word` and `-word` to require or exclude, and quotes for
+    /// an exact phrase.
     #[clap(visible_alias("q"))]
     Query {
-        /// The search query.
+        /// The search query, like `tags:rust async`
         search: Option<String>,
 
         #[command(flatten)]

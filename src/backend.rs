@@ -8,19 +8,10 @@ use std::{
 
 use eyre::{Context, OptionExt, bail, eyre};
 use serde::Serialize;
-use tantivy::{
-    Index, IndexWriter, Score, Searcher, TantivyDocument,
-    collector::TopDocs,
-    doc,
-    query::{AllQuery, Query, QueryParser},
-    schema::{Field, STORED, SchemaBuilder, TEXT, Value},
-};
+use tantivy::Score;
 use tracing::debug;
 
-use crate::{
-    notes::NoteFile,
-    output::{NotePath, title_line},
-};
+use crate::output::{NotePath, title_line};
 
 /// Result of a query
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +36,9 @@ pub enum Details {
     Note {
         title: String,
         score: Score,
+        /// Line in the content with the best match, if any
+        line: Option<usize>,
+        text: Option<String>,
     },
 }
 
@@ -60,7 +54,8 @@ impl Item {
     pub fn line(&self) -> Option<usize> {
         match self.details {
             Details::Line { line, .. } => Some(line),
-            Details::File {} | Details::Note { .. } => None,
+            Details::Note { line, .. } => line,
+            Details::File {} => None,
         }
     }
 
@@ -252,114 +247,11 @@ fn run_command(
     );
 }
 
-/// Full text search, the index is kept in memory
-pub struct FullText {
-    root: PathBuf,
-    searcher: Searcher,
-    parser: QueryParser,
-    path: Field,
-    title: Field,
-}
-
-impl FullText {
-    /// Max number of results
-    const LIMIT: usize = 1000;
-
-    pub fn new(root: &Path, notes: Vec<NoteFile>) -> eyre::Result<Self> {
-        let mut builder = SchemaBuilder::new();
-
-        let title = builder.add_text_field("title", TEXT | STORED);
-        let path = builder.add_text_field("path", TEXT | STORED);
-        let description = builder.add_text_field("description", TEXT);
-        let content = builder.add_text_field("content", TEXT);
-
-        let index = Index::create_in_ram(builder.build());
-        // With a single thread the documents are kept in order
-        let mut writer: IndexWriter = index.writer_with_num_threads(1, 50_000_000)?;
-
-        for note in notes {
-            let Ok(data) = note.data else {
-                continue;
-            };
-
-            let abs_path = root.join(&note.path);
-            let abs_path = abs_path.to_str().ok_or_eyre("invalid non utf-8 path")?;
-
-            writer.add_document(doc! {
-                path => abs_path,
-                title => data.title,
-                description => data.description,
-                content => data.content,
-            })?;
-        }
-
-        writer.commit()?;
-
-        Ok(Self {
-            root: root.to_path_buf(),
-            searcher: index.reader()?.searcher(),
-            parser: QueryParser::for_index(&index, vec![title, description, content]),
-            path,
-            title,
-        })
-    }
-
-    fn search(&self, query: &str) -> eyre::Result<Vec<(Score, TantivyDocument)>> {
-        let query: Box<dyn Query> = if query.trim().is_empty() {
-            Box::new(AllQuery)
-        } else {
-            // Ignore the errors since the query can be incomplete
-            self.parser.parse_query_lenient(query).0
-        };
-
-        self.searcher
-            .search(&query, &TopDocs::with_limit(Self::LIMIT).order_by_score())?
-            .into_iter()
-            .map(|(score, address)| Ok((score, self.searcher.doc(address)?)))
-            .collect()
-    }
-}
-
-impl Backend for FullText {
-    fn check(&self, query: &str) -> eyre::Result<()> {
-        self.parser.parse_query(query)?;
-
-        Ok(())
-    }
-
-    fn run(&self, query: &str) -> eyre::Result<Vec<Item>> {
-        self.search(query)?
-            .into_iter()
-            .map(|(score, doc)| {
-                let get = |field| {
-                    doc.get_first(field)
-                        .and_then(|value| value.as_str())
-                        .ok_or_eyre("missing field in the index")
-                };
-
-                let path = Path::new(get(self.path)?);
-                let path = path.strip_prefix(&self.root).unwrap_or(path);
-
-                Ok(Item {
-                    path: path.to_path_buf(),
-                    text: format!("{}  {}", path.display(), get(self.title)?),
-                    details: Details::Note {
-                        title: get(self.title)?.to_string(),
-                        score,
-                    },
-                })
-            })
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
 
     use serde_json::json;
-
-    use crate::notes::read_notes;
 
     use super::*;
 
@@ -448,26 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn full_text() {
-        let dir = notes();
-        let index = FullText::new(dir.path(), read_notes(dir.path()).unwrap()).unwrap();
-
-        assert_eq!(texts(&index, "world"), ["a b.md  Ferris"]);
-        assert_eq!(texts(&index, "").len(), 2);
-        // Incomplete queries
-        for query in ["\"world", "title:", "world AND", "("] {
-            index.run(query).unwrap();
-        }
-        index.check("world").unwrap();
-        index.check("").unwrap();
-        assert!(index.check("world AND").is_err());
-        assert_eq!(
-            index.run("world").unwrap()[0].output_line(),
-            "a b.md\tFerris"
-        );
-    }
-
-    #[test]
     fn json_fields() {
         let json = |details| {
             let item = Item {
@@ -498,13 +370,17 @@ mod tests {
         assert_eq!(
             json(Details::Note {
                 title: "Perché\n\"x\"".to_string(),
-                score: 1.5
+                score: 1.5,
+                line: Some(3),
+                text: None
             }),
             json!({
                 "path": "sub/a.md",
                 "absolute_path": "/notes/sub/a.md",
                 "title": "Perché\n\"x\"",
-                "score": 1.5
+                "score": 1.5,
+                "line": 3,
+                "text": null
             })
         );
     }

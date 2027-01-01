@@ -34,6 +34,27 @@ note review verify                # find and fix the invalid notes
 finds in them. In the filter every word must match; use `'word` for an exact match, `^word` and
 `word$` for the start and the end, and `!word` to exclude.
 
+### Query
+
+`note query` finds the notes with any of the words, and the ones with more words are first. The words
+are searched in the title, tags, description, path and content, ignoring the accents. The
+inflections (`container` and `containers`, in the `language` of the note), the partial words and the
+typos also match, but after the full words.
+
+| Query                     | Finds                                                      |
+| ------------------------- | ---------------------------------------------------------- |
+| `git rebase`              | any of the words                                           |
+| `+git rebase`, `a AND b`  | `git` is required, both are required                       |
+| `git -rebase`             | without `rebase`                                           |
+| `"git rebase"`            | the exact phrase                                           |
+| `title:git`               | only in the title                                          |
+| `tags:rust async`         | only the notes with the tag, the ones with `async` first   |
+| `tags:rust OR tags:nix`   | one of the tags                                            |
+| `-tags:journal docker`    | without the tag                                            |
+
+The other fields are `description`, `path` and `content`. The inflections match in all of them except `path`. The notes that can't be parsed are searched
+as plain text, and the `templates/` directory is skipped.
+
 ### Output
 
 `find`, `search`, `query`, `review start` and `review verify` print the results instead of opening
@@ -48,11 +69,12 @@ note search tokio --output json | jq -r '.[] | "\(.path):\(.line)"'
 | ----------------------------- | ----------------------------------------------------- |
 | `find`                        |                                                       |
 | `search`                      | `line`, `text`                                        |
-| `query`                       | `title`, `score`                                      |
+| `query`                       | `title`, `score`, `line`, `text`                      |
 | `review list`, `review start` | `title`, `created`, `reviewed`                        |
 | `review verify`               | `line`, `column`, `code`, `message`, `help`           |
 
-The fields without a value are `null`. The errors and the warnings are printed to stderr.
+The `score` is only useful to compare the results of the same query. The fields without a value are
+`null`, like the `line` of a note that only matched in the title. The errors and the warnings are printed to stderr.
 
 ### Review
 
