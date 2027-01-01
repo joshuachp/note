@@ -910,6 +910,8 @@ mod tests {
 
     use super::*;
 
+    mod typos_test;
+
     /// Creates notes from the path, the title, the other fields and the content.
     fn index(notes: &[(&str, &str, &str, &str)]) -> (tempfile::TempDir, FullText) {
         let dir = tempfile::tempdir().unwrap();
@@ -983,33 +985,6 @@ mod tests {
     }
 
     #[test]
-    fn kinds_are_in_order() {
-        let (_dir, index) = index(&[
-            (
-                "full.md",
-                "A",
-                "",
-                "some text with a container in the middle of it",
-            ),
-            ("inflection.md", "Containers", "", "text"),
-            ("partial.md", "Containerd", "", "text"),
-            ("typo.md", "Contaner", "", "text"),
-            ("other.md", "Other", "", "text"),
-        ]);
-
-        assert_eq!(
-            run(&index, "container"),
-            ["full", "inflection", "partial", "typo"]
-        );
-        assert_eq!(run(&index, "contai").len(), 3);
-        assert!(run(&index, "co").is_empty());
-        // Short words don't have typos
-        assert!(run(&index, "tezt").is_empty());
-        // Without the similar words
-        assert_eq!(sorted(&index, "-container"), ["other", "partial", "typo"]);
-    }
-
-    #[test]
     fn languages_and_accents() {
         let (_dir, index) = index(&[
             ("it.md", "Cucina", "language: it", "Perché le ricette"),
@@ -1067,20 +1042,10 @@ mod tests {
         assert_eq!(run(&index, "orchestration"), ["a"]);
         assert_eq!(run(&index, "embedded"), ["a"]);
 
-        for query in [
-            "title:container",
-            "title:containers",
-            "title:contain",
-            "title:contaner",
-        ] {
+        for query in ["title:container", "title:containers", "title:contain"] {
             assert_eq!(run(&index, query), ["a"], "{query}");
         }
-        for query in [
-            "tags:embedded",
-            "tags:embed",
-            "tags:embeded",
-            "+tags:embedded",
-        ] {
+        for query in ["tags:embedded", "tags:embed", "+tags:embedded"] {
             assert_eq!(run(&index, query), ["a"], "{query}");
         }
 
@@ -1192,8 +1157,6 @@ mod tests {
         assert_eq!(line(&index, "container"), Some(12));
         assert_eq!(line(&index, "containers"), Some(10));
         assert_eq!(line(&index, "one container"), Some(12));
-        // Both are typos, so it's the first
-        assert_eq!(line(&index, "contaner"), Some(10));
         for query in ["ferris", "crab", "tags:crab", "title:ferris", "", "-other"] {
             assert_eq!(line(&index, query), None, "{query}");
         }
@@ -1201,18 +1164,5 @@ mod tests {
         let item = &index.run("one container").unwrap()[0];
         assert_eq!(item.text, "a.md  Ferris  a container, and one");
         assert_eq!(item.output_line(), "a.md\tFerris");
-    }
-
-    #[test]
-    fn typos() {
-        for (a, b, max, expected) in [
-            ("kubernets", "kubernetes", 2, true),
-            ("jornal", "journal", 1, true),
-            ("jounral", "journal", 1, true),
-            ("journal", "jornsl", 1, false),
-            ("rust", "just", 0, false),
-        ] {
-            assert_eq!(has_typos(a, b, max), expected, "{a} {b}");
-        }
     }
 }
