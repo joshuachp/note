@@ -22,7 +22,8 @@ note query [query]                # full text search
 
 note review list                  # print the notes to review
 note review start                 # review them
-note review verify                # find and fix the invalid notes
+note review check                 # find the invalid notes, and edit them
+note review fix [path]            # add the missing front matter
 ```
 
 `note find` requires [`fd`](https://github.com/sharkdp/fd) and `note search` requires
@@ -57,7 +58,7 @@ as plain text, and the `templates/` directory is skipped.
 
 ### Output
 
-`find`, `search`, `query`, `review start` and `review verify` print the results instead of opening
+`find`, `search`, `query`, `review start` and `review check` print the results instead of opening
 the interface when the output is not a terminal, or with `--output text`. Use `--output json` to get
 an array to use in a script:
 
@@ -71,7 +72,8 @@ note search tokio --output json | jq -r '.[] | "\(.path):\(.line)"'
 | `search`                      | `line`, `text`                                        |
 | `query`                       | `title`, `score`, `line`, `text`                      |
 | `review list`, `review start` | `title`, `created`, `reviewed`                        |
-| `review verify`               | `line`, `column`, `code`, `message`, `help`           |
+| `review check`                | `line`, `column`, `code`, `message`, `help`           |
+| `review fix`                  | `title`, `created`                                    |
 
 The `score` is only useful to compare the results of the same query. The fields without a value are
 `null`, like the `line` of a note that only matched in the title. The errors and the warnings are printed to stderr.
@@ -82,10 +84,17 @@ A note is due 30 days after its last review, or after its creation if it was nev
 it with `--days`. The date is saved as `reviewed` in the front matter of the note, only when marking
 it in `note review start`. Use `--journal` for the entries in `journal/` and `work/`.
 
-`note review verify` lists the notes that can't be parsed or have an invalid front matter, with the
-reason. `Enter` opens one in the editor, and checks it again after. When the output is not a
+`note review check` lists the notes that can't be parsed or have an invalid front matter, with the
+reason. `Enter` opens one in the editor, and checks it again after. `f` adds the front matter if it's
+missing, like `note review fix`. When the output is not a
 terminal, the list is printed instead, as `path:line:column: reason`. It exits with 1 if some notes are still not valid.
 The `templates/` directory is skipped.
+
+`note review fix` adds the front matter to the notes without one, or only to the one in the path. Use
+`--dry-run` to see them first. The title is the first heading, or the name of the file. The date is
+the oldest between the creation and the last change of the file, since syncing or saving a file can
+create it again. For the entries in `journal/` and `work/` both are from the name. A front matter that
+is there but not valid is never changed.
 
 ### Keys
 
@@ -99,6 +108,7 @@ The `templates/` directory is skipped.
 | Normal | `i`                | edit the query (search)                        |
 | Normal | `Enter`            | open the note                                  |
 | Normal | `Space` / `u`      | toggle reviewed / undo (review)                |
+| Normal | `f`                | add the missing front matter (check)           |
 | Normal | `a`                | show only the due notes (review)               |
 | Normal | `gt` / `Tab`       | switch between notes and journal (review)      |
 | Normal | `q`                | quit                                           |

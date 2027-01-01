@@ -178,7 +178,26 @@ pub enum ReviewCommand {
     /// Check that all the notes have a valid front matter, and open the other ones to fix them
     ///
     /// Exits with 1 if some are still not valid.
-    Verify(OutputArgs),
+    Check(OutputArgs),
+    /// Add the front matter to the notes without one
+    ///
+    /// The date is the oldest between the creation and the last change of the file. The notes with a
+    /// front matter that is not valid are not changed, use `check` for them.
+    Fix(FixArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct FixArgs {
+    /// Title or path of the note, by default all of them
+    #[arg(value_hint(ValueHint::FilePath))]
+    pub path: Option<String>,
+
+    /// Print the notes without changing them
+    #[arg(short = 'n', long)]
+    pub dry_run: bool,
+
+    #[command(flatten)]
+    pub output: OutputArgs,
 }
 
 #[derive(Debug, Args)]
@@ -259,6 +278,9 @@ impl Shell {
             );
             println!(
                 r#"complete -c note -n "__fish_seen_subcommand_from log; and __fish_seen_subcommand_from n note" -k -f -a '(__note_list_completion)'"#
+            );
+            println!(
+                r#"complete -c note -n "__fish_seen_subcommand_from review; and __fish_seen_subcommand_from fix" -k -f -a '(__note_list_completion)'"#
             )
         }
 
@@ -347,7 +369,8 @@ mod tests {
             &["query", "--output=json", "a"],
             &["review", "list", "-o", "json"],
             &["review", "start", "-o", "json"],
-            &["review", "verify", "-o", "json"],
+            &["review", "check", "-o", "json"],
+            &["review", "fix", "-o", "json"],
         ] {
             let output = match parse(args).unwrap().unwrap() {
                 Command::Find { output, .. }
@@ -355,7 +378,8 @@ mod tests {
                 | Command::Query { output, .. } => output,
                 Command::Review { command } => match command {
                     ReviewCommand::List(args) | ReviewCommand::Start(args) => args.output,
-                    ReviewCommand::Verify(output) => output,
+                    ReviewCommand::Check(output) => output,
+                    ReviewCommand::Fix(args) => args.output,
                 },
                 command => panic!("unexpected {command:?}"),
             };
@@ -394,10 +418,16 @@ mod tests {
             }))
         ));
         assert!(matches!(
-            parse(&["review", "verify"]),
+            parse(&["review", "check"]),
             Ok(Some(Command::Review {
-                command: ReviewCommand::Verify(OutputArgs { output: None })
+                command: ReviewCommand::Check(OutputArgs { output: None })
             }))
+        ));
+        assert!(matches!(
+            parse(&["review", "fix", "foo", "--dry-run"]),
+            Ok(Some(Command::Review {
+                command: ReviewCommand::Fix(FixArgs { path: Some(path), dry_run: true, .. })
+            })) if path == "foo"
         ));
         assert_eq!(
             parse(&["review"]).unwrap_err(),

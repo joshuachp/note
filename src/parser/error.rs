@@ -9,16 +9,13 @@ use super::FrontMatterError;
 #[derive(Debug, thiserror::Error, Diagnostic)]
 pub enum Error {
     #[error("missing or incomplete front matter")]
-    #[diagnostic(
-        code(note::front_matter::missing),
-        help(
-            "a note starts with the `title`, `description` and `created` fields, between two lines with only `---`"
-        )
-    )]
+    #[diagnostic(code(note::front_matter::missing))]
     MissingFrontmatter {
         label: &'static str,
         #[label("{label}")]
         span: SourceSpan,
+        #[help]
+        help: &'static str,
     },
     #[error("couldn't parse the front matter")]
     #[diagnostic(code(note::front_matter::invalid))]

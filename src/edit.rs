@@ -189,7 +189,7 @@ where
 }
 
 #[derive(Debug, Template)]
-#[template(path = "note.md")]
+#[template(path = "note.md", blocks = ["front_matter"])]
 pub(crate) struct Note {
     title: String,
     description: Option<String>,
@@ -209,6 +209,42 @@ impl Note {
             lang: None,
             tags: Vec::new(),
         }
+    }
+
+    pub(crate) fn titled(title: String) -> Self {
+        Self::now(title)
+    }
+
+    /// Note with the title for the name of a file, without the extension
+    pub(crate) fn from_name(name: &str) -> Self {
+        Self::now(NoteArgs::note_title(name))
+    }
+
+    pub(crate) fn created(mut self, date: Date) -> Self {
+        self.created_at = date.to_string();
+
+        self
+    }
+
+    /// Only the front matter, without a line break at the end
+    pub(crate) fn front_matter(&self) -> eyre::Result<String> {
+        Ok(self.as_front_matter().render()?)
+    }
+
+    /// Title to put between double quotes
+    fn yaml_title(&self) -> String {
+        let mut out = String::with_capacity(self.title.len());
+
+        for c in self.title.chars() {
+            match c {
+                '"' | '\\' => out.extend(['\\', c]),
+                // All of them are less than 0xff
+                c if c.is_control() => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+                c => out.push(c),
+            }
+        }
+
+        out
     }
 
     /// Note with the given name, and its path
@@ -364,13 +400,14 @@ impl NoteArgs {
     fn note_title(path: &str) -> String {
         let title = path.replace('_', " ");
 
-        let (first, rest) = title.split_at(1);
+        let mut chars = title.chars();
 
-        let mut title = first.to_uppercase();
-
-        title += rest;
-
-        title
+        chars
+            .next()
+            .into_iter()
+            .flat_map(char::to_uppercase)
+            .chain(chars)
+            .collect()
     }
 
     fn file_path(base_path: &Path, path: &str) -> PathBuf {
@@ -507,6 +544,27 @@ mod tests {
         assert_eq!(find("My note"), Some(dir.path().join("my_note.md")));
         assert_eq!(find("Upper.md"), Some(dir.path().join("Upper.md")));
         assert_eq!(find("missing"), None);
+    }
+
+    #[test]
+    fn new_note_content() {
+        let note = |title: &str| Note::titled(title.to_string()).created(date(2024, 1, 31));
+
+        assert_eq!(
+            note("My note").render().unwrap(),
+            "---\ntitle: \"My note\"\ndescription: \"\"\ntags: []\ncreated: \"2024-01-31\"\nlanguage: \"en\"\n---\n\n# My note\n\n"
+        );
+
+        for title in ["a \"b\"", "a \\ b", "a\tb\u{85}", "è: 'x' #y"] {
+            let source = note(title).render().unwrap();
+            assert_eq!(note::parser::parse(&source).unwrap().title, title);
+        }
+    }
+
+    #[test]
+    fn title_from_the_name() {
+        assert_eq!(NoteArgs::note_title("my_note"), "My note");
+        assert_eq!(NoteArgs::note_title("è_così"), "È così");
     }
 
     #[test]

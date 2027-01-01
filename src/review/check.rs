@@ -6,7 +6,7 @@ use ansi_to_tui::IntoText;
 use miette::{Diagnostic, GraphicalReportHandler, GraphicalTheme};
 use ratatui::{
     DefaultTerminal, Frame,
-    crossterm::event::KeyEvent,
+    crossterm::event::{KeyCode, KeyEvent},
     layout::{Constraint, Layout},
     style::{Color, Style},
     text::{Line, Span, Text},
@@ -15,23 +15,24 @@ use ratatui::{
 use serde::Serialize;
 use tracing::instrument;
 
+use super::fix::fix_note;
 use crate::{
     config::Config,
     fuzzy::{self, Match},
     notes::{InvalidNote, NoteFile, read_without_templates},
     output::{NotePath, OutputArgs, OutputFormat, print_json, print_lines},
     render::{clean, wrap_plain},
-    tui::{FilterList, ListEvent, edit, read_key, with_terminal},
+    tui::{Action, FilterList, ListEvent, edit, read_key, with_terminal},
 };
 
-const HELP: &str = "enter fix · / filter · j/k move · ^e/^y scroll · q quit";
+const HELP: &str = "enter edit · f add front matter · / filter · j/k move · ^e/^y scroll · q quit";
 
 /// Lines to keep for the list and the other elements when the report is long
 const MIN_LIST_HEIGHT: u16 = 8;
 
 /// Opens the interface to fix the notes that are not valid, or prints them. Returns true if all the notes are valid at the end.
 #[instrument(skip_all)]
-pub fn verify(config: &Config, output: OutputArgs) -> eyre::Result<bool> {
+pub fn check(config: &Config, output: OutputArgs) -> eyre::Result<bool> {
     let notes = read_without_templates(&config.note_path)?;
 
     let total = notes.len();
@@ -193,7 +194,7 @@ impl App {
                     let path = self.root.join(&self.notes[idx].path);
 
                     self.list.message = edit(terminal, config, &path)?;
-                    self.check(idx);
+                    self.reload(idx);
                 }
                 ListEvent::FilterChanged | ListEvent::Action(_) | ListEvent::None => {}
             }
@@ -201,9 +202,28 @@ impl App {
     }
 
     /// Reads the note again, after it was edited.
-    fn check(&mut self, idx: usize) {
+    fn reload(&mut self, idx: usize) {
         self.notes[idx].reload(&self.root);
         self.list.refresh_preview();
+    }
+
+    /// Adds the front matter if it's missing, the other errors must be fixed in the editor.
+    fn fix(&mut self, idx: usize) {
+        // It could have been changed
+        self.reload(idx);
+
+        let message = match fix_note(&self.root, &self.notes[idx], false) {
+            Ok(Some(fixed)) => {
+                self.reload(idx);
+
+                format!("added the front matter, created {}", fixed.created)
+            }
+            Ok(None) if self.notes[idx].data.is_ok() => "the note is already valid".to_string(),
+            Ok(None) => "the front matter is not missing, press enter to edit it".to_string(),
+            Err(err) => format!("{err:#}"),
+        };
+
+        self.list.message = Some(message);
     }
 
     fn count_invalid(&self) -> usize {
@@ -220,6 +240,13 @@ impl App {
         match self.list.handle(key) {
             ListEvent::FilterChanged => {
                 self.update_list();
+
+                ListEvent::None
+            }
+            ListEvent::Action(Action::Other(KeyCode::Char('f'))) => {
+                if let Some(idx) = self.list.selected() {
+                    self.fix(idx);
+                }
 
                 ListEvent::None
             }
@@ -287,8 +314,6 @@ fn note_line(note: &NoteFile, found: &Match) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use std::fs;
-
-    use ratatui::crossterm::event::KeyCode;
 
     use crate::tui::tests::{code, key, screen};
 
@@ -368,16 +393,45 @@ mod tests {
 
         assert_eq!(app.handle(code(KeyCode::Enter)), ListEvent::Edit(2));
         // Still wrong
-        app.check(2);
+        app.reload(2);
         assert_eq!(app.count_invalid(), 3);
 
         fs::write(dir.path().join("none.md"), VALID).unwrap();
-        app.check(2);
+        app.reload(2);
         let out = screen(120, 30, |f| app.draw(f));
         assert!(out.contains("2 notes to fix, 1 fixed"), "{out}");
         assert!(out.contains("✓ none.md  fixed"), "{out}");
 
         assert_eq!(app.handle(key('q')), ListEvent::Quit);
+    }
+
+    #[test]
+    fn adds_the_missing_front_matter() {
+        let (dir, notes) = example();
+        let mut app = App::new(dir.path(), notes);
+        let read = |path| fs::read(dir.path().join(path)).unwrap();
+
+        // The other ones are not changed
+        for path in ["bytes.md", "journal/yaml.md"] {
+            let before = read(path);
+            assert_eq!(app.handle(key('f')), ListEvent::None);
+            assert!(app.list.message.is_some());
+            assert_eq!(read(path), before);
+            app.handle(key('j'));
+        }
+        assert_eq!(app.count_invalid(), 3);
+
+        app.handle(key('f'));
+        assert_eq!(app.count_invalid(), 2);
+        let source = String::from_utf8(read("none.md")).unwrap();
+        assert!(source.contains("title: \"No front matter\""), "{source}");
+        let out = screen(120, 30, |f| app.draw(f));
+        assert!(out.contains("2 notes to fix, 1 fixed"), "{out}");
+        assert!(out.contains("added the front matter, created "), "{out}");
+
+        // Only once
+        app.handle(key('f'));
+        assert_eq!(read("none.md"), source.as_bytes());
     }
 
     #[test]

@@ -89,9 +89,17 @@ fn run(cli: Cli) -> eyre::Result<ExitCode> {
             Command::Review { command } => match command {
                 ReviewCommand::List(args) => review::list(&config, &args),
                 ReviewCommand::Start(args) => review::start(&config, &args),
-                ReviewCommand::Verify(output) => {
+                ReviewCommand::Check(output) => {
                     // The notes are already printed
-                    if !review::verify(&config, output)? {
+                    if !review::check(&config, output)? {
+                        return Ok(ExitCode::FAILURE);
+                    }
+
+                    Ok(())
+                }
+                ReviewCommand::Fix(args) => {
+                    // The errors are already printed
+                    if !review::fix(&config, &args)? {
                         return Ok(ExitCode::FAILURE);
                     }
 

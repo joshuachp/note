@@ -20,10 +20,11 @@ use crate::{
     output::{NotePath, OutputFormat, print_json, print_lines, title_line},
 };
 
+mod check;
+mod fix;
 mod ui;
-mod verify;
 
-pub use self::verify::verify;
+pub use self::{check::check, fix::fix};
 
 /// Directories with an entry for each day
 const JOURNALS: [&str; 2] = [JOURNAL_DIR, WORK_DIR];
