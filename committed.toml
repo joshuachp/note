@@ -1,7 +1,11 @@
 style = "conventional"
+# Longer than git default, but useful in changelog messages. Even more when having to prepend the
+# types and scope to the subject line.
+subject_length = 150
 subject_capitalized = false
 merge_commit = true
-subject_length = 72
+# The messages of dependabot are configured in .github/dependabot.yaml
+ignore_author_re = "dependabot\\[bot\\]"
 allowed_types = [
   # User facing
   "feat",

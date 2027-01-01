@@ -4,27 +4,107 @@ on:
   pull_request:
   push:
     branches:
+      - master
       - main
-      - release-*
-permissions:
-  contents: read
-  id-token: write
-env:
-  CI: "true"
+      - release-[0-9]+.[0-9]+
+
 # Spend CI time only on latest ref
 concurrency:
-  # Run for each PR or branch, we group by workflow file and reference (e.g. `main` or
-  # `refs/pull/<pr_number>/merge` or `refs/tags/<tag_name>`). See the value of [github.ref].
-  #
-  # [github.ref]: https://docs.github.com/en/actions/learn-github-actions/contexts#github-context
-  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI: "true"
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+  NEXTEST_PROFILE: "ci"
+  MAIN_CRATE: "note"
+  EXPORT_FOR_CI: "true"
+
 jobs:
   common:
-    uses: ./.github/workflows/common.yaml
+    uses: $/.github/workflows/common.yaml
+
+  setup:
+    name: setup
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      is-crate: ${{ steps.matrix.outputs.is-crate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+      - name: generate the matrix from the Taskfile
+        id: matrix
+        run: |
+          task ci-matrix
+
+  multi-platform:
+    needs: setup
+    if: needs.setup.outputs.is-crate == 'true'
+    uses: $/.github/workflows/multi-platform.yaml
+
   check:
-    uses: ./.github/workflows/check.yaml
-  test:
-    uses: ./.github/workflows/test.yaml
-    # Pass Codecov secret
-    secrets: inherit
+    name: ${{ matrix.task }}
+    needs: setup
+    if: needs.setup.outputs.matrix != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        task: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    permissions:
+      contents: read # clones the repository
+      id-token: write # authenticates with codecov
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: install rust toolchain
+        # zizmor: ignore[cache-poisoning] we release and publish in another job without cache
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: true
+          cache-key: ${{ matrix.task }}
+      - parallel:
+          - name: Cache Homebrew prefix from Brewfile
+            uses: Homebrew/actions/cache-homebrew-prefix@8cb84bb24421587dec8b6428eaff69339e71b29c # 2026.12.28.1
+            with:
+              brewfile: true
+          - uses: $/.github/actions/install-deps
+          - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+            with:
+              tool: |
+                cargo-docs-rs
+                cargo-minimal-versions
+                cargo-semver-checks
+                rustfilt
+      - name: task ${{ matrix.task }}
+        env:
+          TASK: ${{ matrix.task }}
+        run: |
+          task "$TASK"
+      - name: Upload to codecov.io
+        if: matrix.task == 'coverage'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          use_oidc: true
+          fail_ci_if_error: false

@@ -1,12 +1,32 @@
 #!/usr/bin/env bash
 
-set -exEuo pipefail
+set -eEuo pipefail
+
+# Trap -e errors
+trap 'echo "Exit status $? at line $LINENO from: $BASH_COMMAND"' ERR
+
+# Let's you enable debug mode in the github action
+if [[ -n ${RUNNER_DEBUG:-} ]]; then
+    set -x
+fi
+
+####
+# ENV
+#
+# EXPORT_BASE_COMMIT:   sha of the commit for diff coverage
+# EXPORT_FOR_CI:        copies the coverage files to the CWD
+#
+# TOOLS
+#
+# cargo-llvm-cov:     used to merge coverages for many crates
+# genhtml:  better branch and function coverage
 
 # Output directories for the profile files and coverage
 #
 # You'll find the coverage report and `lcov` file under: $CARGO_TARGET_DIR/debug/coverage/
 #
 # Use absolute paths every where
+export RUSTUP_TOOLCHAIN="nightly"
 CARGO_TARGET_DIR=$(
     cargo metadata --format-version 1 --no-deps --locked |
         jq '.target_directory' --raw-output
@@ -35,9 +55,15 @@ gethtml_wrapper() {
 
 }
 
+# Name of the report, it includes all the crates of the workspace
 crate="note"
 
+# Clean up old coverage artifacts
+rm -rf "$CARGO_TARGET_DIR/lcov" || true
+cargo llvm-cov clean || true
+
 if [[ -n "${EXPORT_FOR_CI:-}" ]]; then
+    rm "$PWD/coverage-$crate.info" || true
     out_path="$PWD/coverage-$crate.info"
 else
     mkdir -p "$CARGO_TARGET_DIR/lcov"
@@ -45,8 +71,8 @@ else
 fi
 
 # Currently branch coverage can be broken on nightly
-cargo +nightly llvm-cov \
-    --all-features -p "$crate" \
+cargo llvm-cov \
+    --all-features --workspace \
     --lcov \
     --output-path "$out_path"
 
