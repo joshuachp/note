@@ -2,25 +2,51 @@ name: common
 on:
   workflow_call:
   workflow_dispatch:
+
+# Spend CI time only on latest ref
+concurrency:
+  group: common-${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 defaults:
   run:
     shell: bash
+
 env:
   CLICOLOR: 1
+
 jobs:
-  spelling:
-    runs-on: ubuntu-24.04
+  commit-spelling:
+    name: commit-spelling
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-26.04
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.sha }}
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: crate-ci/typos@v1.53.0
-  conventional-commit:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: crate-ci/committed@v1.1.12
+          persist-credentials: false
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: typos
+      - name: check commit messages spelling
+        run: |
+          git log --format=%B "$BASE_REF..$HEAD_REF" | typos -
+
+  conventional-commit:
+    name: conventional-commit
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: crate-ci/committed@02af07ed1d11ad69a96ab75f08c9831a4e2c00da # v1.1.12
         with:
           args: "-vv"

@@ -42,16 +42,16 @@ are searched in the title, tags, description, path and content, ignoring the acc
 inflections (`container` and `containers`, in the `language` of the note), the partial words and the
 typos also match, but after the full words.
 
-| Query                     | Finds                                                      |
-| ------------------------- | ---------------------------------------------------------- |
-| `git rebase`              | any of the words                                           |
-| `+git rebase`, `a AND b`  | `git` is required, both are required                       |
-| `git -rebase`             | without `rebase`                                           |
-| `"git rebase"`            | the exact phrase                                           |
-| `title:git`               | only in the title                                          |
-| `tags:rust async`         | only the notes with the tag, the ones with `async` first   |
-| `tags:rust OR tags:nix`   | one of the tags                                            |
-| `-tags:journal docker`    | without the tag                                            |
+| Query                    | Finds                                                    |
+| ------------------------ | -------------------------------------------------------- |
+| `git rebase`             | any of the words                                         |
+| `+git rebase`, `a AND b` | `git` is required, both are required                     |
+| `git -rebase`            | without `rebase`                                         |
+| `"git rebase"`           | the exact phrase                                         |
+| `title:git`              | only in the title                                        |
+| `tags:rust async`        | only the notes with the tag, the ones with `async` first |
+| `tags:rust OR tags:nix`  | one of the tags                                          |
+| `-tags:journal docker`   | without the tag                                          |
 
 The other fields are `description`, `path` and `content`. The inflections match in all of them except `path`. The notes that can't be parsed are searched
 as plain text, and the `templates/` directory is skipped.
@@ -66,14 +66,14 @@ an array to use in a script:
 note search tokio --output json | jq -r '.[] | "\(.path):\(.line)"'
 ```
 
-| Command                       | Fields, other than `path` and `absolute_path`         |
-| ----------------------------- | ----------------------------------------------------- |
-| `find`                        |                                                       |
-| `search`                      | `line`, `text`                                        |
-| `query`                       | `title`, `score`, `line`, `text`                      |
-| `review list`, `review start` | `title`, `created`, `reviewed`                        |
-| `review check`                | `line`, `column`, `code`, `message`, `help`           |
-| `review fix`                  | `title`, `created`                                    |
+| Command                       | Fields, other than `path` and `absolute_path` |
+| ----------------------------- | --------------------------------------------- |
+| `find`                        |                                               |
+| `search`                      | `line`, `text`                                |
+| `query`                       | `title`, `score`, `line`, `text`              |
+| `review list`, `review start` | `title`, `created`, `reviewed`                |
+| `review check`                | `line`, `column`, `code`, `message`, `help`   |
+| `review fix`                  | `title`, `created`                            |
 
 The `score` is only useful to compare the results of the same query. The fields without a value are
 `null`, like the `line` of a note that only matched in the title. The errors and the warnings are printed to stderr.
@@ -98,23 +98,23 @@ is there but not valid is never changed.
 
 ### Keys
 
-| Mode   | Key                | Action                                         |
-| ------ | ------------------ | ---------------------------------------------- |
-| Normal | `j` / `k`          | move, also with a count like `5j`              |
-| Normal | `gg` / `G`         | first / last                                   |
-| Normal | `Ctrl-d` / `Ctrl-u` | half page down / up                           |
-| Normal | `Ctrl-e` / `Ctrl-y` | scroll the preview                            |
-| Normal | `/`                | edit the filter                                |
-| Normal | `i`                | edit the query (search)                        |
-| Normal | `Enter`            | open the note                                  |
-| Normal | `Space` / `u`      | toggle reviewed / undo (review)                |
-| Normal | `f`                | add the missing front matter (check)           |
-| Normal | `a`                | show only the due notes (review)               |
-| Normal | `gt` / `Tab`       | switch between notes and journal (review)      |
-| Normal | `q`                | quit                                           |
-| Insert | `Esc`              | normal mode                                    |
-| Insert | `Tab`              | switch between the query and the filter (search) |
-| Insert | `Ctrl-n` / `Ctrl-p` | move                                          |
+| Mode   | Key                 | Action                                           |
+| ------ | ------------------- | ------------------------------------------------ |
+| Normal | `j` / `k`           | move, also with a count like `5j`                |
+| Normal | `gg` / `G`          | first / last                                     |
+| Normal | `Ctrl-d` / `Ctrl-u` | half page down / up                              |
+| Normal | `Ctrl-e` / `Ctrl-y` | scroll the preview                               |
+| Normal | `/`                 | edit the filter                                  |
+| Normal | `i`                 | edit the query (search)                          |
+| Normal | `Enter`             | open the note                                    |
+| Normal | `Space` / `u`       | toggle reviewed / undo (review)                  |
+| Normal | `f`                 | add the missing front matter (check)             |
+| Normal | `a`                 | show only the due notes (review)                 |
+| Normal | `gt` / `Tab`        | switch between notes and journal (review)        |
+| Normal | `q`                 | quit                                             |
+| Insert | `Esc`               | normal mode                                      |
+| Insert | `Tab`               | switch between the query and the filter (search) |
+| Insert | `Ctrl-n` / `Ctrl-p` | move                                             |
 
 ## Configuration
 
