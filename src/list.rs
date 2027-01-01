@@ -3,12 +3,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use color_eyre::eyre::{Context, OptionExt};
-use note::parser::parse;
-use tracing::debug;
+use eyre::{Context, OptionExt};
+use tracing::{debug, instrument};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::config::Config;
+use crate::{config::Config, notes::parse_note};
 
 pub(crate) fn is_hidden(entry: &DirEntry) -> bool {
     entry
@@ -18,11 +17,8 @@ pub(crate) fn is_hidden(entry: &DirEntry) -> bool {
         .unwrap_or(false)
 }
 
-pub fn list_path(
-    config: &Config,
-    path: Option<PathBuf>,
-    max_depth: usize,
-) -> color_eyre::Result<()> {
+#[instrument(skip(config))]
+pub fn list_path(config: &Config, path: Option<PathBuf>, max_depth: usize) -> eyre::Result<()> {
     debug!("input path {:?} with max_depth {max_depth}", path);
 
     let path = get_path_to_list(config, path).wrap_err("couldn't get the path to list")?;
@@ -65,7 +61,7 @@ pub fn list_path(
     Ok(())
 }
 
-fn print_entry(entry: DirEntry, note_path: &Path) -> color_eyre::Result<()> {
+fn print_entry(entry: DirEntry, note_path: &Path) -> eyre::Result<()> {
     let metadata = entry
         .metadata()
         .wrap_err_with(|| format!("couldn't read metadata for {}", entry.path().display()))?;
@@ -87,17 +83,15 @@ fn print_entry(entry: DirEntry, note_path: &Path) -> color_eyre::Result<()> {
     let content = fs::read_to_string(entry.path())
         .wrap_err_with(|| format!("couldn't read file {}", entry.path().display()))?;
 
-    let note =
-        parse(&content).wrap_err_with(|| format!("couldn't parse {}", entry.path().display()))?;
-
     let path = strip_note_prefix(note_path, entry.path())?;
+    let note = parse_note(path, &content)?;
 
     println!("{}\t{}", path.display(), note.title);
 
     Ok(())
 }
 
-fn strip_note_prefix<'a>(note_path: &'a Path, path: &'a Path) -> color_eyre::Result<&'a Path> {
+fn strip_note_prefix<'a>(note_path: &'a Path, path: &'a Path) -> eyre::Result<&'a Path> {
     if path.starts_with(note_path) {
         return path
             .strip_prefix(note_path)
@@ -107,7 +101,7 @@ fn strip_note_prefix<'a>(note_path: &'a Path, path: &'a Path) -> color_eyre::Res
     Ok(path)
 }
 
-fn get_path_to_list(config: &Config, path: Option<PathBuf>) -> color_eyre::Result<PathBuf> {
+fn get_path_to_list(config: &Config, path: Option<PathBuf>) -> eyre::Result<PathBuf> {
     let Some(path) = path else {
         return Ok(config.note_path.clone());
     };

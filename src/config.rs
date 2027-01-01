@@ -1,42 +1,39 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
-use color_eyre::eyre::{Context, OptionExt};
+use eyre::{Context, OptionExt};
+use miette::{Diagnostic, SourceSpan};
 use serde::Deserialize;
+use tracing::instrument;
+
+use crate::diagnostic::SourceError;
 
 #[derive(Debug, Default, Deserialize)]
 struct ConfigFile {
-    shell: Option<String>,
     editor: Option<String>,
     note_path: Option<String>,
-    find_command: String,
-    search_command: String,
 }
 
 #[derive(Debug, Default)]
 pub struct Config {
-    pub shell: String,
     pub editor: String,
     pub note_path: PathBuf,
-    pub find_command: String,
-    pub search_command: String,
 }
 
 impl Config {
-    pub fn read() -> color_eyre::Result<Self> {
-        let mut config_dir =
+    #[instrument]
+    pub fn read() -> eyre::Result<Self> {
+        let mut config_path =
             dirs::config_dir().ok_or_eyre("could not find configuration directory")?;
 
-        config_dir.push("note");
-        config_dir.push("config.toml");
+        config_path.push("note");
+        config_path.push("config.toml");
 
-        let file = fs::read_to_string(config_dir).wrap_err("reading configuration file")?;
+        let file = fs::read_to_string(&config_path).wrap_err("reading configuration file")?;
 
-        let config: ConfigFile = toml::from_str(&file).wrap_err("invalid configuration file")?;
-
-        let shell = match config.shell {
-            Some(shell) => shell,
-            None => env::var("SHELL").wrap_err("failed to read SHELL environment variable")?,
-        };
+        let config = parse(&config_path, &file)?;
 
         let editor = match config.editor {
             Some(editor) => editor,
@@ -54,12 +51,42 @@ impl Config {
             .canonicalize()
             .wrap_err_with(|| format!("couldnt canonicalize path {}", note_path.display()))?;
 
-        Ok(Self {
-            shell,
-            editor,
-            note_path,
-            find_command: config.find_command,
-            search_command: config.search_command,
-        })
+        Ok(Self { editor, note_path })
+    }
+}
+
+/// Error in the content of the file, with its position.
+#[derive(Debug, thiserror::Error, Diagnostic)]
+#[error("invalid configuration file")]
+#[diagnostic(code(note::config))]
+struct ConfigError {
+    message: String,
+    #[label("{message}")]
+    span: SourceSpan,
+}
+
+fn parse(path: &Path, source: &str) -> Result<ConfigFile, SourceError> {
+    toml::from_str(source).map_err(|err| {
+        let error = ConfigError {
+            message: err.message().to_string(),
+            span: err.span().unwrap_or(0..0).into(),
+        };
+
+        SourceError::new(error, path, source.to_string())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_old_and_new_files() {
+        let old = "shell = 'bash'\neditor = 'vi'\nfind_command = 'fd'\nsearch_command = 'rg'\n";
+        let config: ConfigFile = toml::from_str(old).unwrap();
+        assert_eq!(config.editor.as_deref(), Some("vi"));
+
+        let config: ConfigFile = toml::from_str("note_path = '/notes'").unwrap();
+        assert_eq!(config.note_path.as_deref(), Some("/notes"));
     }
 }

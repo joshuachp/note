@@ -10,29 +10,33 @@ categories = ["command-line-utility"]
 publish = false
 
 [dependencies]
+ansi-to-tui = "9.0.0"
 askama = "0.16.0"
 clap = { version = "4.6.1", features = ["derive"] }
 clap_complete = "4.6.5"
 clap_mangen = "0.3.0"
 color-eyre = "0.6.5"
 dirs = "7.0.0"
-eyre = "0.6.12"
-jiff = "1.0.2"
+eyre = "0.6.14"
+frizbee = "0.13.0"
+jiff = { version = "1.0.2", features = ["serde"] }
+miette = { version = "7.6.0", features = ["fancy-no-backtrace"] }
 parse_datetime = "0.18.0"
 pulldown-cmark = { version = "0.13.4", features = ["serde"] }
+ratatui = "0.30.2"
 regex = "1.12.3"
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
+serde_json = "1.0.158"
 sha2 = "0.11.0"
 tantivy = "0.27.0"
+tempfile = "3.27.0"
 thiserror = "2.0.18"
 toml = "1.1.2"
 tracing = "0.1.44"
 tracing-error = "0.2.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+unicode-normalization = "0.1.26"
+unicode-width = "0.2.3"
 walkdir = "3.1.1"
 winnow = "1.0.3"
 yaml-rust2 = "0.13.0"
-
-[dev-dependencies]
-tempfile = "3.27.0"
