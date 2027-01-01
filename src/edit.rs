@@ -4,7 +4,7 @@ use std::process::Command;
 use std::{fs, io};
 
 use askama::Template;
-use eyre::{self, Context, ensure};
+use eyre::{Context, ensure, eyre};
 use jiff::{ZonedDateTime, civil::Date};
 
 use sha2::Digest;
@@ -12,42 +12,87 @@ use tracing::{debug, error, info, instrument, trace, warn};
 
 use crate::config::Config;
 
+/// Directory of the daily journal
+pub(crate) const JOURNAL_DIR: &str = "journal";
+/// Directory of the work journal
+pub(crate) const WORK_DIR: &str = "work";
+
 /// Edit a note
 #[instrument(skip(config))]
 pub fn note(config: &Config, path: &str) -> eyre::Result<()> {
-    let note_path = NoteArgs::parse(&config.note_path, path)?;
+    let (note, path) = Note::named(config, path)?;
 
-    let note = Note::now(note_path.title);
-
-    note.edit(config, &note_path.path)
+    note.edit(config, &path)
 }
 
 /// Edit a journal entry
 #[instrument(skip(config))]
 pub fn journal(config: &Config, date: Option<&str>) -> eyre::Result<()> {
-    let entry = JournalArgs::entry("journal", date)?;
+    let (note, path) = Note::journal(date)?;
 
-    let mut note = Note::now(format!("Journal {}", entry.date));
-
-    note.description = Some(format!("Daily notes for the {}", entry.date));
-    note.tags.push("journal".to_string());
-    note.lang = Some("en".to_string());
-
-    note.edit(config, &entry.path)
+    note.edit(config, &path)
 }
 
 /// Edit a work journal entry
 #[instrument(skip(config))]
 pub fn work(config: &Config, date: Option<&str>) -> eyre::Result<()> {
-    let entry = JournalArgs::entry("work", date)?;
+    let (note, path) = Note::work(date)?;
 
-    let mut note = Note::now(format!("Work {}", entry.date));
+    note.edit(config, &path)
+}
 
-    note.description = Some(format!("Work daily notes for the {}", entry.date));
-    note.tags.extend(["journal", "work"].map(str::to_string));
-    note.lang = Some("en".to_string());
+/// Opens the path in the editor and waits for it to exit.
+pub(crate) fn open_editor(config: &Config, path: &Path) -> eyre::Result<()> {
+    let status = Command::new(&config.editor)
+        .arg(path)
+        .current_dir(&config.note_path)
+        .spawn()
+        .context("failed to spawn editor")?
+        .wait()
+        .context("failed to wait to editor")?;
 
-    note.edit(config, &entry.path)
+    trace!(%status, "editor exited");
+
+    ensure!(
+        status.success(),
+        "editor returned with status code {status}"
+    );
+
+    Ok(())
+}
+
+/// Replaces the content of an existing file, without ever exposing a partial write.
+pub(crate) fn write_atomic(path: &Path, content: &str) -> eyre::Result<()> {
+    // Write to the target of a symlink, instead of replacing the link
+    let path = path
+        .canonicalize()
+        .wrap_err_with(|| format!("couldn't resolve {}", path.display()))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| eyre!("path without a parent: {}", path.display()))?;
+    let permissions = fs::metadata(&path)?.permissions();
+
+    let mut file = tempfile::NamedTempFile::new_in(parent)
+        .wrap_err_with(|| format!("couldn't create a file in {}", parent.display()))?;
+    file.write_all(content.as_bytes())?;
+    file.as_file().set_permissions(permissions)?;
+    file.as_file().sync_all()?;
+    file.persist(&path)
+        .wrap_err_with(|| format!("couldn't write {}", path.display()))?;
+
+    Ok(())
+}
+
+/// Finds an existing note, by its exact path or by the name used to create it.
+pub(crate) fn existing_note(base_path: &Path, path: &str) -> eyre::Result<Option<PathBuf>> {
+    let exact = base_path.join(path.trim());
+    if exact.is_file() {
+        return Ok(Some(exact));
+    }
+
+    let args = NoteArgs::parse(base_path, path)?;
+
+    Ok(args.path.is_file().then_some(args.path))
 }
 
 #[derive(Debug)]
@@ -145,7 +190,7 @@ where
 
 #[derive(Debug, Template)]
 #[template(path = "note.md")]
-struct Note {
+pub(crate) struct Note {
     title: String,
     description: Option<String>,
     created_at: String,
@@ -164,6 +209,37 @@ impl Note {
             lang: None,
             tags: Vec::new(),
         }
+    }
+
+    /// Note with the given name, and its path
+    pub(crate) fn named(config: &Config, path: &str) -> eyre::Result<(Self, PathBuf)> {
+        let args = NoteArgs::parse(&config.note_path, path)?;
+
+        Ok((Self::now(args.title), args.path))
+    }
+
+    /// Journal entry for the date, and its path relative to the notes
+    pub(crate) fn journal(date: Option<&str>) -> eyre::Result<(Self, PathBuf)> {
+        let entry = JournalArgs::entry(JOURNAL_DIR, date)?;
+
+        let mut note = Self::now(format!("Journal {}", entry.date));
+        note.description = Some(format!("Daily notes for the {}", entry.date));
+        note.tags.push("journal".to_string());
+        note.lang = Some("en".to_string());
+
+        Ok((note, entry.path))
+    }
+
+    /// Work journal entry for the date, and its path relative to the notes
+    pub(crate) fn work(date: Option<&str>) -> eyre::Result<(Self, PathBuf)> {
+        let entry = JournalArgs::entry(WORK_DIR, date)?;
+
+        let mut note = Self::now(format!("Work {}", entry.date));
+        note.description = Some(format!("Work daily notes for the {}", entry.date));
+        note.tags.extend(["journal", "work"].map(str::to_string));
+        note.lang = Some("en".to_string());
+
+        Ok((note, entry.path))
     }
 
     #[instrument(skip(self))]
@@ -211,10 +287,9 @@ impl Note {
         Ok(file.state.hash.finalize() == sink.state.hash.finalize())
     }
 
-    #[instrument(skip(self, config))]
-    fn edit(&self, config: &Config, note_path: &Path) -> eyre::Result<()> {
-        let abs_path = config.note_path.join(note_path);
-
+    /// Creates the note from the template if it doesn't exist, returns true if it was created.
+    #[instrument(skip(self))]
+    pub(crate) fn ensure_exists(&self, abs_path: &Path) -> eyre::Result<bool> {
         // TODO: if parent doesn't exist create a temp file and then move it if file exists after edit
         if let Some(parent) = abs_path.parent() {
             trace!("Parent {:?}", parent);
@@ -227,39 +302,32 @@ impl Note {
         }
 
         // Ensure path, if it exists, it has to be a file.
-        let is_new = match fs::metadata(&abs_path) {
+        match fs::metadata(abs_path) {
             Ok(metadata) => {
                 ensure!(metadata.is_file(), "not a file");
 
-                false
+                Ok(false)
             }
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 debug!(file = %abs_path.display(), "file does not exists");
 
-                self.create_note(&abs_path)?;
+                self.create_note(abs_path)?;
 
-                true
+                Ok(true)
             }
             Err(err) => {
-                return Err(err)
-                    .wrap_err_with(|| format!("reading file metadata: {}", abs_path.display()));
+                Err(err).wrap_err_with(|| format!("reading file metadata: {}", abs_path.display()))
             }
-        };
+        }
+    }
 
-        let status = Command::new(&config.editor)
-            .args([&note_path])
-            .current_dir(&config.note_path)
-            .spawn()
-            .context("failed to spawn editor")?
-            .wait()
-            .context("failed to wait to editor")?;
+    #[instrument(skip(self, config))]
+    fn edit(&self, config: &Config, note_path: &Path) -> eyre::Result<()> {
+        let abs_path = config.note_path.join(note_path);
 
-        trace!(%status, "editor exited");
+        let is_new = self.ensure_exists(&abs_path)?;
 
-        ensure!(
-            status.success(),
-            "editor returned with status code {status}"
-        );
+        open_editor(config, note_path)?;
 
         if is_new && self.is_template(&abs_path)? {
             debug!("file was not edited, removing");
@@ -284,7 +352,7 @@ impl NoteArgs {
 
         // No need to check whitespace since we trimmed
         if path.is_empty() {
-            return Err(eyre::eyre!("note name cannot be empty"));
+            return Err(eyre!("note name cannot be empty"));
         }
 
         let title = Self::note_title(path);
@@ -368,7 +436,7 @@ fn into_date(parsed: parse_datetime::ParsedDateTime, input: &str) -> eyre::Resul
     parsed
         .into_zoned()
         .map(|zoned| zoned.date())
-        .ok_or_else(|| eyre::eyre!("date out of range: {input}"))
+        .ok_or_else(|| eyre!("date out of range: {input}"))
 }
 
 #[cfg(test)]
@@ -405,6 +473,40 @@ mod tests {
     #[test]
     fn parse_invalid_date() {
         assert!(parse_date_at(base(), "not a date").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_keeps_permissions_and_symlinks() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.md");
+        let link = dir.path().join("link.md");
+        fs::write(&file, "old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        symlink(&file, &link).unwrap();
+
+        write_atomic(&link, "new").unwrap();
+
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn finds_existing_note() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("my_note.md"), "").unwrap();
+        fs::write(dir.path().join("Upper.md"), "").unwrap();
+
+        let find = |name| existing_note(dir.path(), name).unwrap();
+
+        assert_eq!(find("My note"), Some(dir.path().join("my_note.md")));
+        assert_eq!(find("Upper.md"), Some(dir.path().join("Upper.md")));
+        assert_eq!(find("missing"), None);
     }
 
     #[test]
