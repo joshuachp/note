@@ -137,6 +137,8 @@ pub struct Markdown<'a> {
     pub reviewed: Option<Date>,
     pub released: bool,
     pub language: Option<Language>,
+    /// Where the content starts in the source, after the front matter
+    pub content_start: usize,
     pub content: Vec<Event<'a>>,
 }
 
@@ -433,8 +435,10 @@ fn parse_front_matter(source: &str) -> Result<FrontMatter, FrontMatterError> {
     })
 }
 
-pub fn parse(mut markdown: &str) -> Result<Markdown<'_>, Error> {
+pub fn parse(source: &str) -> Result<Markdown<'_>, Error> {
+    let mut markdown = source;
     let metadata = front_matter(&mut markdown)?;
+    let content_start = source.len() - markdown.len();
 
     let FrontMatter {
         title,
@@ -459,6 +463,7 @@ pub fn parse(mut markdown: &str) -> Result<Markdown<'_>, Error> {
         reviewed,
         released,
         language,
+        content_start,
         content: parser.collect(),
     })
 }

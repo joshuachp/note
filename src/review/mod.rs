@@ -104,18 +104,16 @@ fn print_due(config: &Config, args: &ReviewArgs, format: OutputFormat) -> eyre::
 
 /// Notes to review, from the oldest
 fn due_notes(notes: &[NoteFile], today: Date, days: u32, journal: bool) -> Vec<(&Path, &NoteData)> {
-    let mut notes: Vec<&NoteFile> = notes
+    let mut due: Vec<_> = notes
         .iter()
         .filter(|note| is_journal(&note.path) == journal)
-        .collect();
-
-    notes.sort_by_cached_key(|note| sort_key(note, today, days));
-
-    notes
-        .into_iter()
         .filter_map(|note| Some((note.path.as_path(), note.data.as_ref().ok()?)))
         .filter(|(_, data)| is_due(data, today, days))
-        .collect()
+        .collect();
+
+    due.sort_by_key(|(path, data)| (last_seen(data), *path));
+
+    due
 }
 
 fn due_line(path: &Path, data: &NoteData) -> String {

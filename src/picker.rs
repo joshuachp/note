@@ -18,12 +18,13 @@ use ratatui::{
 use tracing::instrument;
 
 use crate::{
-    backend::{Backend, Find, FullText, Item, Search},
+    backend::{Backend, Find, Item, Search},
     config::Config,
     edit::open_editor,
     fuzzy::{self, Match},
-    notes::{log_invalid, read_notes},
+    notes::{log_invalid, read_without_templates},
     output::{OutputArgs, OutputFormat, print_json, print_lines},
+    query::FullText,
     tui::{
         Action, Input, InputEvent, NormalKeys, Preview, PreviewTarget, Selection, draw_status,
         read_key, split_preview, with_terminal,
@@ -56,7 +57,7 @@ pub fn search(config: &Config, query: Option<&str>, output: OutputArgs) -> eyre:
 /// Full text search of the notes.
 #[instrument(skip(config))]
 pub fn query(config: &Config, query: Option<&str>, output: OutputArgs) -> eyre::Result<()> {
-    let notes = read_notes(&config.note_path)?;
+    let notes = read_without_templates(&config.note_path)?;
 
     // In the interface only the number is shown
     if output.format().is_some() {
@@ -65,7 +66,7 @@ pub fn query(config: &Config, query: Option<&str>, output: OutputArgs) -> eyre::
 
     let broken = notes.iter().filter(|note| note.data.is_err()).count();
     let message = (broken > 0).then(|| format!("{broken} notes couldn't be parsed"));
-    let index = FullText::new(&config.note_path, notes)?;
+    let index = FullText::new(notes)?;
 
     print_or_pick(config, query, output, index, message)
 }
@@ -509,6 +510,32 @@ mod tests {
         assert_eq!(picker.mode, Mode::Filter);
         picker.handle(code(KeyCode::Esc));
         assert_eq!(picker.handle(key('q')), Outcome::Quit);
+    }
+
+    #[test]
+    fn previews_the_line_of_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let content: String = (1..=50).map(|n| format!("line {n}\n")).collect();
+        std::fs::write(dir.path().join("a.md"), content).unwrap();
+
+        let mut picker = Picker::new(dir.path(), Some("x"), None);
+        picker.last_id = 1;
+        picker.receive(
+            1,
+            Ok(vec![Item {
+                path: "a.md".into(),
+                text: "a.md  A".to_string(),
+                details: Details::Note {
+                    title: "A".to_string(),
+                    score: 1.,
+                    line: Some(40),
+                    text: Some("line 40".to_string()),
+                },
+            }]),
+        );
+
+        let out = screen(120, 12, |f| picker.draw(f));
+        assert!(out.contains("line 40") && !out.contains("line 1 "), "{out}");
     }
 
     #[test]

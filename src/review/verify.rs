@@ -18,7 +18,7 @@ use tracing::instrument;
 use crate::{
     config::Config,
     fuzzy::{self, Match},
-    notes::{InvalidNote, NoteFile, read_notes},
+    notes::{InvalidNote, NoteFile, read_without_templates},
     output::{NotePath, OutputArgs, OutputFormat, print_json, print_lines},
     render::{clean, wrap_plain},
     tui::{FilterList, ListEvent, edit, read_key, with_terminal},
@@ -26,17 +26,13 @@ use crate::{
 
 const HELP: &str = "enter fix · / filter · j/k move · ^e/^y scroll · q quit";
 
-/// Directory with the templates, which have placeholders instead of valid values
-const TEMPLATES: &str = "templates";
-
 /// Lines to keep for the list and the other elements when the report is long
 const MIN_LIST_HEIGHT: u16 = 8;
 
 /// Opens the interface to fix the notes that are not valid, or prints them. Returns true if all the notes are valid at the end.
 #[instrument(skip_all)]
 pub fn verify(config: &Config, output: OutputArgs) -> eyre::Result<bool> {
-    let mut notes = read_notes(&config.note_path)?;
-    notes.retain(|note| !is_template(&note.path));
+    let notes = read_without_templates(&config.note_path)?;
 
     let total = notes.len();
     let invalid: Vec<NoteFile> = notes
@@ -75,11 +71,6 @@ pub fn verify(config: &Config, output: OutputArgs) -> eyre::Result<bool> {
     }
 
     Ok(left == 0)
-}
-
-/// Only the directory at the top level is for the templates.
-fn is_template(path: &Path) -> bool {
-    path.starts_with(TEMPLATES)
 }
 
 /// Line for the output, with the position that most editors understand.
@@ -301,6 +292,8 @@ mod tests {
 
     use crate::tui::tests::{code, key, screen};
 
+    use crate::notes::read_notes;
+
     use super::*;
 
     const VALID: &str = "---\ntitle: Good\ndescription: d\ncreated: 2024-01-01\n---\n";
@@ -337,14 +330,6 @@ mod tests {
         assert!(texts[1].starts_with("journal/yaml.md  couldn't parse the front matter: "));
         assert_eq!(texts[2], "none.md  missing or incomplete front matter");
         assert!(texts.iter().all(|text| !text.contains('\n')));
-    }
-
-    #[test]
-    fn skips_only_the_templates_directory() {
-        assert!(is_template(Path::new("templates/note.md")));
-        assert!(is_template(Path::new("templates/work/note.md")));
-        assert!(!is_template(Path::new("templates.md")));
-        assert!(!is_template(Path::new("topic/templates/note.md")));
     }
 
     #[test]

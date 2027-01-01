@@ -40,8 +40,6 @@ pub fn render(events: &[Event<'_>], width: usize) -> Vec<Line<'static>> {
 
 /// Renders the metadata and the content of a note.
 pub fn render_note(note: &Markdown<'_>, width: usize) -> Vec<Line<'static>> {
-    let dim = Style::new().fg(Color::DarkGray);
-
     let mut dates = format!("created {}", note.created);
     for (name, date) in [("updated", note.updated), ("reviewed", note.reviewed)] {
         if let Some(date) = date {
@@ -72,7 +70,7 @@ pub fn render_note(note: &Markdown<'_>, width: usize) -> Vec<Line<'static>> {
         )));
     }
 
-    lines.push(Line::from(Span::styled(dates, dim)));
+    lines.push(Line::from(Span::styled(dates, DIM)));
     lines.push(Line::default());
     lines.extend(render(&note.content, width));
 
@@ -306,6 +304,9 @@ impl Renderer {
                 if let Some(table) = &mut self.table {
                     table.rows.push(Vec::new());
                 }
+                if matches!(tag, Tag::TableHead) {
+                    self.styles.push(Style::new().add_modifier(Modifier::BOLD));
+                }
             }
             Tag::TableCell => {}
             Tag::Emphasis => self
@@ -374,7 +375,7 @@ impl Renderer {
                     self.emit_table(table);
                 }
             }
-            TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => {
+            TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::TableHead => {
                 self.styles.pop();
             }
             TagEnd::Link | TagEnd::Image => {
@@ -395,11 +396,8 @@ impl Renderer {
             }
             TagEnd::MetadataBlock(_) => self.skip_metadata = false,
             TagEnd::Paragraph | TagEnd::HtmlBlock => self.flush(),
-            TagEnd::DefinitionList
-            | TagEnd::TableHead
-            | TagEnd::TableRow
-            | TagEnd::Superscript
-            | TagEnd::Subscript => {}
+            TagEnd::DefinitionList | TagEnd::TableRow | TagEnd::Superscript | TagEnd::Subscript => {
+            }
         }
     }
 
@@ -554,13 +552,7 @@ impl Renderer {
                     };
 
                     line.push((" ".repeat(left), Style::new()));
-                    line.extend(cell.into_iter().map(|(text, style)| {
-                        if i == 0 {
-                            (text, style.add_modifier(Modifier::BOLD))
-                        } else {
-                            (text, style)
-                        }
-                    }));
+                    line.extend(cell);
                     line.push((" ".repeat(padding - left), Style::new()));
                 }
 

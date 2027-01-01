@@ -27,6 +27,7 @@ mod log;
 mod notes;
 mod output;
 mod picker;
+mod query;
 mod render;
 mod review;
 mod show;
