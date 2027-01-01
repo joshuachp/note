@@ -1,0 +1,3 @@
+[files]
+# Words misspelled on purpose, to test the typo matching
+extend-exclude = ["src/query/tests/typos_test.rs"]
